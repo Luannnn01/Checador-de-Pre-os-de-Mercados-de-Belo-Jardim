@@ -1,0 +1,136 @@
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.by import By
+from bs4 import BeautifulSoup
+import time
+import csv
+import re
+
+class SupermarketScraper:
+    def __init__(self, nome_supermercado, url_base, cep):
+        self.nome_supermercado = nome_supermercado
+        self.url_base = url_base
+        self.cep = cep
+        self.dados_coletados = []
+        self.driver = self._iniciar_navegador()
+        
+        # Seletores específicos do Atacadão
+        # Esta é a parte que você precisará mudar para o Novo Atacarejo
+        self.seletores = {
+            'cep_input': 'input[name="cep"]',
+            'confirm_button': 'button[type="submit"]',
+            'product_card': 'article.relative.flex.flex-col.h-full.rounded-xl.shadow-sm.bg-\\[#fefefe\\]',
+            'product_name': 'h3[title]',
+            'product_price': 'div.flex.items-center.flex-wrap',
+            'pagination_link': 'a[href*="page="]'
+        }
+
+    def _iniciar_navegador(self):
+        service = Service()
+        options = webdriver.ChromeOptions()
+        options.add_argument('--headless')
+        options.add_argument('--no-sandbox')
+        return webdriver.Chrome(service=service, options=options)
+
+    def _lidar_com_popup_cep(self):
+        try:
+            print(f"Tentando interagir com o pop-up de CEP do {self.nome_supermercado}...")
+            cep_input = WebDriverWait(self.driver, 15).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, self.seletores['cep_input']))
+            )
+            cep_input.send_keys(self.cep)
+            confirm_button = WebDriverWait(self.driver, 15).until(
+                EC.element_to_be_clickable((By.CSS_SELECTOR, self.seletores['confirm_button']))
+            )
+            confirm_button.click()
+            print("Pop-up de CEP tratado com sucesso.")
+            time.sleep(5)
+        except Exception as e:
+            print(f"Não foi possível interagir com o pop-up do {self.nome_supermercado}. Erro: {e}")
+
+    def _obter_ultima_pagina(self, soup):
+        pagination_links = soup.find_all('a', href=lambda href: href and 'page=' in href)
+        if not pagination_links:
+            return 1
+        
+        page_numbers = [int(re.search(r'page=(\d+)', link['href']).group(1)) for link in pagination_links if re.search(r'page=(\d+)', link['href'])]
+        return max(page_numbers) if page_numbers else 1
+
+    def _coletar_dados_da_pagina(self, url):
+        self.driver.get(url)
+        
+        try:
+            WebDriverWait(self.driver, 15).until(
+                EC.presence_of_element_located((By.CSS_SELECTOR, self.seletores['product_card']))
+            )
+        except Exception as e:
+            print(f"Não foi possível encontrar produtos na URL {url}. Erro: {e}")
+            return
+
+        soup = BeautifulSoup(self.driver.page_source, 'html.parser')
+        
+        cards = soup.find_all('article', class_='relative flex flex-col h-full rounded-xl shadow-sm bg-[#fefefe] py-2')
+        
+        if cards:
+            print(f"Encontrados {len(cards)} produtos na URL {url}.")
+            for card in cards:
+                nome_el = card.find('h3', title=True)
+                nome = nome_el['title'] if nome_el else "Nome não encontrado"
+                
+                preco_el = card.find('div', class_='flex items-center flex-wrap')
+                preco = preco_el.text.strip() if preco_el else "Preço não encontrado"
+                
+                self.dados_coletados.append({
+                    'Supermercado': self.nome_supermercado,
+                    'Nome': nome,
+                    'Preço': preco
+                })
+
+    def executar_raspagem(self, categorias):
+        for categoria in categorias:
+            url_categoria = f"{self.url_base}/{categoria}"
+            
+            # Navega para a primeira página e lida com o pop-up
+            self.driver.get(url_categoria)
+            if categoria == categorias[0]:
+                self._lidar_com_popup_cep()
+            
+            # Coleta o HTML para encontrar a última página
+            soup_primeira_pagina = BeautifulSoup(self.driver.page_source, 'html.parser')
+            ultima_pagina = self._obter_ultima_pagina(soup_primeira_pagina)
+
+            print(f"Iniciando raspagem de {ultima_pagina} páginas para {categoria}.")
+
+            for page_num in range(1, ultima_pagina + 1):
+                url_paginada = f"{url_categoria}?page={page_num}"
+                self._coletar_dados_da_pagina(url_paginada)
+
+        self.driver.quit()
+        return self.dados_coletados
+
+def salvar_dados_em_csv(dados, nome_arquivo='dados_coletados.csv'):
+    if not dados:
+        print("Nenhum dado para salvar.")
+        return
+    
+    with open(nome_arquivo, 'w', newline='', encoding='utf-8') as f:
+        fieldnames = ['Supermercado', 'Nome', 'Preço']
+        writer = csv.DictWriter(f, fieldnames=fieldnames)
+        writer.writeheader()
+        writer.writerows(dados)
+    print(f"Dados salvos com sucesso em '{nome_arquivo}'.")
+
+if __name__ == "__main__":
+    atacadao_categorias = ['bebidas', 'mercearia', 'limpeza']
+    
+    scraper_atacadao = SupermarketScraper(
+        nome_supermercado="Atacadão",
+        url_base="https://www.atacadao.com.br",
+        cep="02170-901"
+    )
+    
+    dados = scraper_atacadao.executar_raspagem(atacadao_categorias)
+    
+    salvar_dados_em_csv(dados)

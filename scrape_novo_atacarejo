@@ -1,0 +1,35 @@
+from selenium import webdriver
+from selenium.webdriver.chrome.service import Service
+from selenium.webdriver.support.ui import WebDriverWait
+from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.common.by import By
+from bs4 import BeautifulSoup
+import time
+import re
+import csv
+
+service = Service()
+chrome_options = webdriver.ChromeOptions()
+chrome_options.add_argument('--no-sandbox')
+#chrome_options.add_argument('--headless')
+
+url = 'https://chatgpt.com/'
+
+navegador = webdriver.Chrome(service=service, options=chrome_options)
+navegador.get(url)
+
+close_button = WebDriverWait(navegador, 20).until(
+    EC.element_to_be_clickable((By.CSS_SELECTOR, 'div[class="flex h-[max-content] items-center gap-2"]'))
+)
+close_button.click()
+
+preencher_campo = navegador.find_element(By.CSS_SELECTOR, 'div[contenteditable="true"]')
+preencher_campo.click()
+preencher_campo.send_keys('Olá, ChatGPT!')
+
+confirm_button = WebDriverWait(navegador, 20).until(
+    EC.element_to_be_clickable((By.CSS_SELECTOR, 'div[class="ms-auto flex items-center gap-1.5"]'))
+)
+confirm_button.click()
+
+time.sleep(30)  
